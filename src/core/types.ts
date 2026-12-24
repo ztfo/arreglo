@@ -1,4 +1,5 @@
 export interface ApiConfig {
+    OPENAI_API_KEY: string;
     DATA_COLLECTION_CONSENT: boolean;
 }
 
@@ -93,7 +94,7 @@ export interface ArrangementAnalytics {
         rawResponse: string;
     };
     metadata: {
-        apiUsed: 'backend';
+        apiUsed: 'openai';
         processingTime: number;
         success: boolean;
         error?: string;

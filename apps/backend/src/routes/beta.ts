@@ -1,16 +1,9 @@
+import { createHash } from 'node:crypto';
 import { Router, Request, Response } from 'express';
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseUrl = process.env.SUPABASE_URL as string | undefined;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY as string | undefined;
-const supabase = supabaseUrl && supabaseServiceKey
-  ? createClient(supabaseUrl, supabaseServiceKey)
-  : null;
 
 export const betaPublicRouter = Router();
 
-const SIGNUP_LIMIT_PER_IP_HOUR = 3;
-const SIGNUP_LIMIT_GLOBAL_HOUR = 100;
+const EMAIL = /^[^\s@<>(),;:"\\[\]]+@[^\s@<>(),;:"\\[\]]+\.[A-Za-z]{2,}$/;
 
 function clientIp(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
@@ -18,12 +11,7 @@ function clientIp(req: Request): string {
   return (first || req.socket.remoteAddress || '').trim();
 }
 
-async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
-  const secret = process.env.TURNSTILE_SECRET_KEY;
-  if (!secret) {
-    console.warn('[warn] TURNSTILE_SECRET_KEY not set; skipping captcha verification');
-    return true;
-  }
+async function verifyTurnstile(secret: string, token: string, ip: string): Promise<boolean> {
   try {
     const resp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
@@ -38,111 +26,52 @@ async function verifyTurnstile(token: string, ip: string): Promise<boolean> {
   }
 }
 
-// Public endpoint - no auth required for signups
+// Signups are not stored anywhere: each one is emailed to SIGNUP_NOTIFY_EMAIL.
 betaPublicRouter.post('/signup', async (req: Request, res: Response) => {
+  const { email, source, turnstileToken, company } = req.body || {};
+  const thanks = { success: true, message: 'Thanks for signing up! We\'ll be in touch soon.' };
+
+  // Honeypot: humans never see this field, so pretend it worked
+  if (typeof company === 'string' && company.trim() !== '') return res.json(thanks);
+
+  const address = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (address.length > 254 || !EMAIL.test(address)) {
+    return res.status(400).json({ error: 'Valid email address is required' });
+  }
+
+  // The captcha is the only thing between bots and the inbox, so it is required
+  const { RESEND_API_KEY, SIGNUP_NOTIFY_EMAIL, SIGNUP_FROM_EMAIL, TURNSTILE_SECRET_KEY } = process.env;
+  if (!RESEND_API_KEY || !SIGNUP_NOTIFY_EMAIL || !TURNSTILE_SECRET_KEY) {
+    console.error('Signup is not configured: set RESEND_API_KEY, SIGNUP_NOTIFY_EMAIL and TURNSTILE_SECRET_KEY');
+    return res.status(500).json({ error: 'Signups are unavailable right now. Please try again later.' });
+  }
+
+  if (!(await verifyTurnstile(TURNSTILE_SECRET_KEY, String(turnstileToken || ''), clientIp(req)))) {
+    return res.status(400).json({ error: 'Verification failed. Please try again.' });
+  }
+
   try {
-    if (!supabase) {
-      return res.status(500).json({ error: 'Database not configured' });
-    }
-
-    const { email, source = 'website', metadata = {}, turnstileToken, company } = req.body || {};
-
-    // Honeypot: humans never see this field — pretend success, store nothing
-    if (typeof company === 'string' && company.trim() !== '') {
-      return res.json({ success: true, message: 'Thanks for signing up! We\'ll be in touch soon.' });
-    }
-
-    if (!email || !email.includes('@')) {
-      return res.status(400).json({ error: 'Valid email address is required' });
-    }
-
-    const ip = clientIp(req);
-
-    if (!(await verifyTurnstile(turnstileToken || '', ip))) {
-      return res.status(400).json({ error: 'Verification failed. Please try again.' });
-    }
-
-    // Durable rate limit: count recent rows instead of in-memory state,
-    // which doesn't survive across serverless instances
-    const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    const countSignupsSince = (since: string, fromIp?: string) => {
-      let q = supabase!.from('beta_signups').select('id', { count: 'exact', head: true }).gte('created_at', since);
-      if (fromIp) q = q.eq('ip', fromIp);
-      return q.then(({ count }) => count ?? 0);
-    };
-    const [ipCount, globalCount] = await Promise.all([
-      ip ? countSignupsSince(hourAgo, ip) : Promise.resolve(0),
-      countSignupsSince(hourAgo)
-    ]);
-    if (ipCount >= SIGNUP_LIMIT_PER_IP_HOUR) {
-      return res.status(429).json({ error: 'Too many signups from this address. Try again later.' });
-    }
-    if (globalCount >= SIGNUP_LIMIT_GLOBAL_HOUR) {
-      return res.status(429).json({ error: 'Signups are temporarily paused. Try again later.' });
-    }
-
-    // Normalize email
-    const normalizedEmail = email.toLowerCase().trim();
-
-    // Check if email already exists
-    const { data: existing } = await supabase
-      .from('beta_signups')
-      .select('id, email, status, created_at')
-      .eq('email', normalizedEmail)
-      .single();
-
-    if (existing) {
-      // Return success even if already exists (don't reveal if email is in system)
-      return res.json({
-        success: true,
-        message: 'You\'re already on the list!',
-        alreadySignedUp: true
-      });
-    }
-
-    // Insert new signup
-    const { data, error } = await supabase
-      .from('beta_signups')
-      .insert({
-        email: normalizedEmail,
-        source: source,
-        status: 'pending',
-        ip: ip || null,
-        metadata: {
-          ...metadata,
-          userAgent: req.headers['user-agent']
-        }
+    const from = String(source || 'website').slice(0, 40).replace(/[^\w -]/g, '');
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+        // The same address signing up twice in a day sends one email
+        'Idempotency-Key': `arreglo-beta-${createHash('sha256').update(`${address}|${from}`).digest('hex')}`
+      },
+      body: JSON.stringify({
+        from: SIGNUP_FROM_EMAIL || 'Arreglo <onboarding@resend.dev>',
+        to: [SIGNUP_NOTIFY_EMAIL],
+        reply_to: address,
+        subject: `Arreglo beta signup: ${address}`,
+        text: `${address} signed up for the Arreglo beta.\n\nSource: ${from}`
       })
-      .select('id, email, created_at')
-      .single();
-
-    if (error) {
-      // Handle unique constraint violation gracefully
-      if (error.code === '23505') {
-        return res.json({
-          success: true,
-          message: 'You\'re already on the list!',
-          alreadySignedUp: true
-        });
-      }
-      throw error;
-    }
-
-    return res.json({
-      success: true,
-      message: 'Thanks for signing up! We\'ll be in touch soon.',
-      data: {
-        id: data.id,
-        email: data.email,
-        createdAt: data.created_at
-      }
     });
-  } catch (err: any) {
+    if (!resp.ok) throw new Error(`Resend returned ${resp.status}`);
+    return res.json(thanks);
+  } catch (err) {
     console.error('Beta signup error:', err);
-    return res.status(500).json({ 
-      error: 'Failed to process signup. Please try again.' 
-    });
+    return res.status(500).json({ error: 'Failed to process signup. Please try again.' });
   }
 });
-
-

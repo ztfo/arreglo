@@ -81,19 +81,6 @@
                                 <a href="https://iamllu.com" target="_blank">llü</a>
                             </strong>                          
                         </div>
-                         <div class="account-pill">
-                             <span id="statusDot" class="status-dot"></span>
-                             <div class="pill-content">
-                                 <small id="userStatus">Not signed in</small>
-                                 <small id="creditBalance" style="display:none;"></small>
-                                 <button id="buyCreditsButton" class="nav-button" title="Buy credits" style="display:none;">
-                                     <i class="fa-solid fa-coins"></i>
-                                 </button>
-                                 <button id="signOutButton" class="nav-button" title="Sign out" style="display:none;">
-                                     <i class="fa-solid fa-right-from-bracket"></i>
-                                 </button>
-                             </div>
-                         </div>
                     </div>
                 </div>                    
             </div>
@@ -303,6 +290,11 @@
                 </div>
                 <div class="modal-body">
                     <div class="form-group">
+                        <label for="openaiKey">OpenAI API Key:</label>
+                        <input type="password" id="openaiKey">
+                    </div>
+                    
+                    <div class="form-group">
                         <label class="consent-label">
                             <input type="checkbox" id="dataCollectionConsent">
                             <span>Help improve Arreglo by allowing anonymous collection of arrangement data. 
@@ -324,23 +316,6 @@
                         </div>
                     </div>
                     <button class="btn primary-button" id="saveSettings">Save</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Buy Credits Modal -->
-        <input type="checkbox" id="credits-toggle" class="modal-toggle">
-        <div class="modal credits-modal">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h3>buy credits.</h3>
-                    <label for="credits-toggle" class="close-modal">&times;</label>
-                </div>
-                <div class="modal-body">
-                    <p>Each arrangement generation uses 1 credit. Checkout opens in your browser.</p>
-                    <div id="creditPacksList" class="form-group" style="display:flex;flex-direction:column;gap:8px;">
-                        <small>Loading packs&hellip;</small>
-                    </div>
                 </div>
             </div>
         </div>
@@ -418,16 +393,20 @@
                 </div>
                 <div class="modal-body">
                     <div class="help-api-section">
-                        <h4>Getting Started</h4>
-                        <p>To use Arreglo, sign in with your email address. You'll receive a magic link to verify your account. Each generation uses one credit from your account.</p>
+                        <h4>Getting API Keys</h4>
+                        <p>To use Arreglo, you'll need an API key from OpenAI. Sign up and generate your key here:</p>
+                        <ul>
+                            <li><a href="https://platform.openai.com/signup" target="_blank" rel="noopener">OpenAI API Key Signup</a></li>
+                        </ul>
+                        <p>After signing up, copy your API key and paste it into the settings panel.</p>
                     </div>
 
                     <div class="help-steps">
                         <div class="help-step">
                             <div class="help-step-number">1</div>
                             <div class="help-step-content">
-                                <h4>Sign In</h4>
-                                <p>Enter your email address and click the sign-in button to receive a magic link.</p>
+                                <h4>Configure API</h4>
+                                <p>Click the settings icon (<i class="fa-solid fa-sliders"></i>) and add your OpenAI API key.</p>
                             </div>
                         </div>
                         <div class="help-step">

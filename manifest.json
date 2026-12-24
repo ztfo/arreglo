@@ -10,12 +10,7 @@
         "allowedDomains": [
             "https://cdnjs.cloudflare.com",
             "https://ka-f.fontawesome.com",
-            "https://arreglo.ai",
-            "https://arreglo.vercel.app",
-            "https://jfasnpbqruxsyznllbbs.supabase.co"
-        ],
-        "devAllowedDomains": [
-            "http://localhost:3000"
+            "https://api.openai.com"
         ]
     }
 }
