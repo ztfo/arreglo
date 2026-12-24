@@ -1,9 +1,5 @@
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const InlineChunkHtmlPlugin = require('react-dev-utils/InlineChunkHtmlPlugin');
-const webpack = require('webpack');
-// Load .env into process.env so DefinePlugin picks the values up;
-// real shell env vars still take precedence (dotenv never overrides)
-require('dotenv').config();
 
 module.exports = {
   mode: 'development',
@@ -38,11 +34,6 @@ module.exports = {
       chunks: ['ui'],
       inject: 'body'
     }),
-    new InlineChunkHtmlPlugin(HtmlWebpackPlugin, [/ui/]),
-    new webpack.DefinePlugin({
-      'process.env.API_BASE_URL': JSON.stringify(process.env.API_BASE_URL || ''),
-      'process.env.SUPABASE_URL': JSON.stringify(process.env.SUPABASE_URL || ''),
-      'process.env.SUPABASE_ANON_KEY': JSON.stringify(process.env.SUPABASE_ANON_KEY || '')
-    })
+    new InlineChunkHtmlPlugin(HtmlWebpackPlugin, [/ui/])
   ]
 };
